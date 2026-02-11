@@ -1,0 +1,60 @@
+// Apps Script for IPCS Placement Portal
+// 1) doGet() returns the active sheet as JSON (rows -> objects using header row)
+// 2) Optional onFormSubmit(e) helper to copy form responses into a properly-ordered 'Data' sheet
+
+function doGet() {
+  // If you want to target a specific sheet by name, replace getActiveSheet() with getSheetByName('Data')
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getActiveSheet();
+  const data = sheet.getDataRange().getValues();
+  const headers = data.shift();
+  const output = data.map(row => {
+    const obj = {};
+    headers.forEach((h, i) => obj[h] = row[i]);
+    return obj;
+  });
+  return ContentService.createTextOutput(JSON.stringify(output))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+// OPTIONAL: if you collect submissions with a Google Form whose response sheet has different column order,
+// use this helper to map form responses into a 'Data' sheet with the required headers.
+// Install it as an installable trigger on form submit or run manually for bulk transfer.
+
+function transferFormResponses() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const responses = ss.getSheetByName('FormResponses'); // sheet created by Google Form
+  const dest = ss.getSheetByName('Data'); // sheet with headers: ID,Company,Role,Location,Salary,ApplyLink,LastDate,PostedDate,Type
+  if (!responses || !dest) return;
+
+  const rows = responses.getDataRange().getValues();
+  const headers = rows.shift(); // Form headers (first row)
+
+  // For each response row, build a destination row in order matching dest headers
+  const destHeaders = dest.getRange(1,1,1,dest.getLastColumn()).getValues()[0];
+
+  const toAppend = rows.map(r => {
+    // Create an object mapping form header -> value
+    const obj = {};
+    headers.forEach((h,i) => obj[h] = r[i]);
+
+    // Build array in destHeaders order
+    return destHeaders.map(h => obj[h] || '');
+  });
+
+  if (toAppend.length) dest.getRange(dest.getLastRow()+1,1,toAppend.length,toAppend[0].length).setValues(toAppend);
+}
+
+// For installable trigger form submit signature
+function onFormSubmit(e) {
+  // e.values is an array of values in the order of the response sheet columns
+  // If you want real-time copying, implement a mapping similar to transferFormResponses using e.values
+}
+
+/* Deployment notes:
+ - After pasting this into Apps Script, Deploy → New deployment → Web app
+ - Execute as: Me
+ - Access: Anyone
+ - Copy the Web App URL and paste into `index.html` as apiURL
+ - If your data sits on a sheet named 'Data', make that the active sheet or change doGet to use getSheetByName('Data')
+*/

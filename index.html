@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IPCS Placement Portal</title>
+  <meta name="description" content="Official IPCS placement & internship opportunities (live from Google Sheets)." />
+  <style>
+    :root {
+      --bg: #f6f8fb;
+      --card: #ffffff;
+      --text: #10203a;
+      --muted: #5f6b7a;
+      --brand: #0056b3;
+      --brand-2: #0b7dda;
+      --ok: #0f8f4f;
+      --border: #dce3ee;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+      color: var(--text);
+      background: linear-gradient(180deg, #eef4ff 0%, var(--bg) 140px);
+      -webkit-font-smoothing: antialiased;
+    }
+    .wrap { max-width: 980px; margin: 18px auto; padding: 18px; }
+    .top {
+      background: linear-gradient(135deg, var(--brand), var(--brand-2));
+      color: #fff; border-radius: 14px; padding: 18px;
+      box-shadow: 0 10px 30px rgba(0,0,0,.08);
+    }
+    .top h1 { margin: 0 0 6px; font-size: 1.5rem; }
+    .top p { margin: 0; opacity: .95; }
+    .toolbar {
+      display: flex; gap: 10px; flex-wrap: wrap;
+      margin: 14px 0 8px; align-items: center;
+    }
+    input, select {
+      padding: 10px 12px; border: 1px solid var(--border);
+      border-radius: 10px; background: #fff; min-width: 180px;
+    }
+    .meta { color: var(--muted); font-size: .92rem; margin: 8px 0 14px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 14px; margin: 10px 0;
+    }
+    .card.expired { opacity: 0.45; }
+    .title {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      margin-bottom: 8px;
+    }
+    .title h3 { margin: 0; font-size: 1.12rem; }
+    .badge {
+      font-size: .75rem; padding: 4px 8px; border-radius: 999px;
+      border: 1px solid #cfe1ff; background: #edf4ff; color: var(--brand);
+    }
+    .new { border-color: #bdeccb; background: #ecfff3; color: var(--ok); }
+    .row { margin: 4px 0; color: #24344f; }
+    .row strong { color: #0f203b; }
+    .apply {
+      display: inline-block; margin-top: 10px; text-decoration: none;
+      background: var(--brand); color: #fff; padding: 8px 12px; border-radius: 8px;
+    }
+    .empty {
+      margin-top: 14px; background: #fff; border: 1px dashed var(--border);
+      border-radius: 12px; padding: 20px; color: var(--muted);
+    }
+    .controls { display:flex; gap:8px; align-items:center; }
+    .small { font-size: .86rem; color: var(--muted); }
+    footer { color: var(--muted); font-size: .85rem; margin: 20px 0 6px; }
+    @media (max-width:600px) {
+      .toolbar { flex-direction: column; align-items: stretch; }
+      input, select { width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <section class="top">
+      <h1>IPCS Placement Portal</h1>
+      <p>Official opportunities for IPCS students: placements & internships (live from Google Sheets).</p>
+    </section>
+
+    <div class="toolbar">
+      <input id="search" type="text" placeholder="Search company, role, location..." aria-label="Search" />
+      <select id="typeFilter" aria-label="Filter by type">
+        <option value="All">All Types</option>
+        <option value="Placement">Placement</option>
+        <option value="Internship">Internship</option>
+      </select>
+      <div class="controls">
+        <label class="small"><input type="checkbox" id="showExpired" /> Show expired</label>
+        <a id="submitJob" class="apply" href="#" style="background:#0b7dda">Submit a Job</a>
+      </div>
+    </div>
+
+    <div id="meta" class="meta">Loading opportunities...</div>
+    <div id="jobs"></div>
+    <footer>IPCS • Updated live from official sheet • No backend required</footer>
+  </div>
+
+  <script>
+    // IMPORTANT: replace with your Google Apps Script Web App URL (see README.md)
+    const apiURL = "PASTE_YOUR_WEB_APP_URL_HERE";
+    // Optional: link to a Google Form where students can submit job posts
+    const submitFormURL = "PASTE_GOOGLE_FORM_URL_HERE";
+
+    const jobsEl = document.getElementById("jobs");
+    const metaEl = document.getElementById("meta");
+    const searchEl = document.getElementById("search");
+    const typeEl = document.getElementById("typeFilter");
+    const showExpiredEl = document.getElementById("showExpired");
+    const submitJobEl = document.getElementById("submitJob");
+
+    submitJobEl.setAttribute('href', submitFormURL);
+
+    let allJobs = [];
+
+    const toDate = (s) => {
+      if (!s) return null;
+      const d = new Date(s + "T00:00:00");
+      return isNaN(d) ? null : d;
+    };
+
+    const isExpired = (lastDate) => {
+      const d = toDate(lastDate);
+      if (!d) return false;
+      const now = new Date();
+      now.setHours(0,0,0,0);
+      return d < now;
+    };
+
+    const isNew = (postedDate) => {
+      const d = toDate(postedDate);
+      if (!d) return false;
+      const now = new Date();
+      const diffDays = (now - d) / (1000 * 60 * 60 * 24);
+      return diffDays >= 0 && diffDays <= 3;
+    };
+
+    function render() {
+      const q = searchEl.value.trim().toLowerCase();
+      const t = typeEl.value;
+      const showExpired = showExpiredEl.checked;
+
+      const filtered = allJobs
+        .filter(j => {
+          if (!showExpired && isExpired(j.LastDate)) return false;
+          if (t !== 'All' && String(j.Type || '').trim() !== t) return false;
+          if (!q) return true;
+          const hay = `${j.Company} ${j.Role} ${j.Location} ${j.Salary}`.toLowerCase();
+          return hay.includes(q);
+        })
+        .sort((a, b) => new Date(b.PostedDate) - new Date(a.PostedDate));
+
+      const activeCount = allJobs.filter(j => !isExpired(j.LastDate)).length;
+      const expiredCount = allJobs.length - activeCount;
+
+      metaEl.textContent = `${filtered.length} shown • ${activeCount} active • ${expiredCount} expired`;
+      jobsEl.innerHTML = "";
+
+      if (!filtered.length) {
+        jobsEl.innerHTML = `<div class="empty">No opportunities found for this filter.</div>`;
+        return;
+      }
+
+      filtered.forEach(job => {
+        const expired = isExpired(job.LastDate);
+        const badgeNew = isNew(job.PostedDate) ? `<span class="badge new">New</span>` : "";
+        const type = job.Type || "Placement";
+
+        jobsEl.innerHTML += `
+          <article class="card ${expired ? 'expired' : ''}">
+            <div class="title">
+              <h3>${job.Company || '-'}</h3>
+              <div>
+                <span class="badge">${type}</span>
+                ${badgeNew}
+              </div>
+            </div>
+            <div class="row"><strong>Role:</strong> ${job.Role || '-'}</div>
+            <div class="row"><strong>Location:</strong> ${job.Location || '-'}</div>
+            <div class="row"><strong>Salary/Stipend:</strong> ${job.Salary || '-'}</div>
+            <div class="row"><strong>Last Date:</strong> ${job.LastDate || '-'}</div>
+            <a class="apply" href="${job.ApplyLink || '#'}" target="_blank" rel="noopener">Apply Now</a>
+          </article>
+        `;
+      });
+    }
+
+    function load() {
+      metaEl.textContent = 'Loading opportunities...';
+      fetch(apiURL)
+        .then(r => r.json())
+        .then(data => {
+          allJobs = Array.isArray(data) ? data : [];
+          render();
+        })
+        .catch((e) => {
+          console.error(e);
+          metaEl.textContent = "Failed to load opportunities. Check API URL and Web App permissions.";
+          jobsEl.innerHTML = `<div class="empty">Could not fetch data. Ensure the Web App URL is correct and the script is deployed with access set to 'Anyone'.</div>`;
+        });
+    }
+
+    searchEl.addEventListener("input", render);
+    typeEl.addEventListener("change", render);
+    showExpiredEl.addEventListener("change", render);
+
+    // initial load
+    load();
+  </script>
+</body>
+</html>

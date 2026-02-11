@@ -1,0 +1,14 @@
+# Ignore common OS and editor files
+.DS_Store
+Thumbs.db
+/*.log
+
+# Node, Python, etc
+node_modules/
+venv/
+env/
+__pycache__/
+
+# IDE settings
+.vscode/
+.idea/
